@@ -133,7 +133,7 @@ export async function GET(request,{params}){
     if(!ids.length)return Response.json({clientId:client.id,clientName:client.name,clientLogoUrl,arts:[],references,monthlyPlans,monthlyReports:publicMonthlyReports,reportBranding,notifications},{headers});
     const [{data:versions,error:versionsError},{data:sets,error:setsError}]=await Promise.all([
       admin.from('demand_versions').select('id,demand_id,version_number,status,file_name,file_size,mime_type,storage_path,storage_provider,caption,approval_option_set_id,removed_at').in('demand_id',ids).in('status',['sent_for_review','approved','changes_requested']).is('removed_at',null).order('version_number',{ascending:true}),
-      admin.from('approval_option_sets').select('id,demand_id,state,selected_version_id,review_mode,review_note,created_at').in('demand_id',ids).in('state',['pending','selected','changes_requested']).order('created_at',{ascending:false})
+      admin.from('approval_option_sets').select('*').in('demand_id',ids).in('state',['pending','selected','changes_requested']).order('created_at',{ascending:false})
     ]);
     if(versionsError||setsError)throw versionsError||setsError;
     const byDemand=new Map();
@@ -188,6 +188,12 @@ export async function GET(request,{params}){
         }
       }
       if(!visible.length)continue;
+      const set = demand.status==='with_client' ? pendingByDemand.get(demand.id)
+        : demand.status==='adjustments' ? requestedByDemand.get(demand.id) : selectedByDemand.get(demand.id);
+      if (set?.version_order?.length) {
+        const positions = new Map(set.version_order.map((id,index)=>[id,index]));
+        visible.sort((a,b)=>(positions.get(a.id) ?? Infinity)-(positions.get(b.id) ?? Infinity));
+      }
       const assets=await Promise.all(visible.map(async version=>({id:version.id,versionNumber:version.version_number,fileName:version.file_name,mimeType:version.mime_type,caption:version.caption||'',fileUrl:await signedAsset(admin,demand,version)})));
       const referenceDate=demand.publish_date||demand.delivered_at||demand.approved_at||demand.updated_at||null;
       arts.push({id:demand.id,title:demand.title,type:demand.type,status:demand.status,reviewMode,referenceMonth:referenceDate?String(referenceDate).slice(0,7):null,publishDate:demand.publish_date||null,publishTime:demand.publish_time||null,approvedAt:demand.approved_at||null,deliveredAt:demand.delivered_at||null,reviewNote,assets});
