@@ -75,7 +75,7 @@ export async function POST(request) {
       if(ids.length<1||ids.length>8||ids.some(id=>typeof id!=='string'||id.length>64))fail('Selecione de 1 a 8 versões para enviar ao cliente.');
       const {data:demandType,error:typeError}=await admin.from('demands').select('type').eq('id',b.demandId).maybeSingle();
       if(typeError||!demandType)fail('Não foi possível identificar o formato desta arte.',409);
-      const {data,error}=await admin.rpc('avesso_send_client_portal',{target_demand:b.demandId,target_versions:ids,actor_id:user.id,review_mode:demandType.type==='Carrossel'?'bundle':'options'});
+      const {data,error}=await admin.rpc('avesso_send_ordered_client_portal',{target_demand:b.demandId,target_versions:ids,actor_id:user.id,review_mode:demandType.type==='Carrossel'?'bundle':'options'});
       if(error){console.error('AVESSO client portal send transaction failed',{code:error.code});fail('Não foi possível enviar as artes ao Portal do Cliente.',409)}
       return Response.json({status:data||'with_client',notice:{message:'Arte enviada ao Portal do Cliente e aguardando aprovação.'}},{headers});
     }

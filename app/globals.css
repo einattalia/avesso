@@ -388,3 +388,17 @@
 .artAdjustmentCallout strong{display:block;font-size:11px;line-height:1.3}
 .artAdjustmentCallout p{margin:3px 0 0;font-size:11px;line-height:1.35;white-space:pre-wrap;overflow-wrap:anywhere}
 .productionArtCard.agencyProduction.collapsed .artAdjustmentCallout p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+.portalArtGrid .portalArtCard .portalAssets:has(> :nth-child(2)),
+.portalArtDetailAssets:has(> :nth-child(2)),
+.approvalPreviewGrid:has(> :nth-child(2)) {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(120px, 44%, 240px);
+  overflow-x: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.approvalOrderControls { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.approvalOrderControls button { min-height: 36px; min-width: 36px; cursor: pointer; }
+.approvalOrderControls button:disabled { opacity: .4; cursor: default; }
