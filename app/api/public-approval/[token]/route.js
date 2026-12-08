@@ -1,6 +1,7 @@
 import {adminDb,config} from '../../../../lib/r2-server';
 import {fail} from '../../../../lib/upload-policy.mjs';
 import {hashApprovalToken} from '../../../../lib/approval-token.mjs';
+import {pendingReviewMode,synchronizePendingReviewMode} from '../../../../lib/portal-review-mode.mjs';
 import {GetObjectCommand} from '@aws-sdk/client-s3';
 import {getSignedUrl} from '@aws-sdk/s3-request-presigner';
 
@@ -15,7 +16,7 @@ async function getApproval(token){
   const {data:link,error}=await admin.from('approval_link_tokens').select('id,client_id,demand_id,demand_version_id,approval_option_set_id,expires_at,revoked_at,used_at').eq('token_hash',digest).maybeSingle();
   if(error||!link||link.revoked_at||Date.parse(link.expires_at)<=Date.now())fail('Este link de aprovação é inválido ou expirou.',404);
   const [{data:demand,error:demandError},{data:version,error:versionError},{data:client,error:clientError},{data:latest,error:latestError},{data:optionSet,error:setError}]=await Promise.all([
-    admin.from('demands').select('id,client_id,title,status,archived_at,publish_date,publish_time').eq('id',link.demand_id).eq('client_id',link.client_id).maybeSingle(),
+    admin.from('demands').select('id,client_id,title,type,status,archived_at,publish_date,publish_time').eq('id',link.demand_id).eq('client_id',link.client_id).maybeSingle(),
     admin.from('demand_versions').select('id,demand_id,version_number,status,file_name,file_size,mime_type,storage_path,storage_provider,caption').eq('id',link.demand_version_id).eq('demand_id',link.demand_id).maybeSingle(),
     admin.from('clients').select('id,name').eq('id',link.client_id).maybeSingle(),
     admin.from('demand_versions').select('id').eq('demand_id',link.demand_id).order('version_number',{ascending:false}).limit(1).maybeSingle(),
@@ -49,7 +50,7 @@ async function getApproval(token){
     fail('Arquivo indisponível.',404);
   }
   const options=await Promise.all(versions.map(async v=>({id:v.id,versionNumber:v.version_number,fileName:v.file_name,mimeType:v.mime_type,fileSize:v.file_size,caption:v.caption||'',fileUrl:await signedFile(v)})));
-  return {admin,digest,alreadyResolved,status:alreadyApproved?'approved':alreadyRequestedChanges?'changes_requested':'pending',data:{clientName:client.name,title:demand.title,publishDate:demand.publish_date||null,publishTime:demand.publish_time||null,versionNumber:version.version_number,fileName:version.file_name,mimeType:version.mime_type,fileSize:version.file_size,caption:version.caption||'',fileUrl:await signedFile(version),options:optionSet?options:null,reviewMode:optionSet?.review_mode||'options',selectedVersionId:optionSet?.selected_version_id||null,status:alreadyApproved?'approved':alreadyRequestedChanges?'changes_requested':'pending',reviewNote:optionSet?.review_note||reviewEvent.data?.note||''}};
+  return {admin,digest,demand,optionSet,alreadyResolved,status:alreadyApproved?'approved':alreadyRequestedChanges?'changes_requested':'pending',data:{clientName:client.name,title:demand.title,publishDate:demand.publish_date||null,publishTime:demand.publish_time||null,versionNumber:version.version_number,fileName:version.file_name,mimeType:version.mime_type,fileSize:version.file_size,caption:version.caption||'',fileUrl:await signedFile(version),options:optionSet?options:null,reviewMode:optionSet?.state==='pending'?pendingReviewMode(demand.type,optionSet.review_mode):optionSet?.review_mode||'options',selectedVersionId:optionSet?.selected_version_id||null,status:alreadyApproved?'approved':alreadyRequestedChanges?'changes_requested':'pending',reviewNote:optionSet?.review_note||reviewEvent.data?.note||''}};
 }
 
 export async function GET(_request,{params}){
@@ -67,6 +68,10 @@ export async function POST(_request,{params}){
     if(decision==='changes'&&(note.length<3||note.length>20000))fail('Descreva os ajustes necessários (de 3 a 20.000 caracteres).');
     if(result.alreadyResolved)return reply({status:result.status});
     const selectedVersionId=typeof body.selectedVersionId==='string'&&body.selectedVersionId.trim()?body.selectedVersionId:null;
+    if(result.optionSet?.state==='pending'){
+      const mode=await synchronizePendingReviewMode(result.admin,result.demand,result.optionSet);
+      if(mode==='bundle'&&selectedVersionId)fail('Este carrossel é aprovado como um conjunto. Atualize a página e confirme sua decisão.',409);
+    }
     const {data,error}=await result.admin.rpc('avesso_review_public_link_v2',{token_digest:result.digest,decision,note,selected_version:selectedVersionId});
     if(error){
       console.error('AVESSO public approval transaction failed',{code:error.code});

@@ -2,6 +2,7 @@ import {adminDb,config} from '../../../../lib/r2-server';
 import {fail} from '../../../../lib/upload-policy.mjs';
 import {hashClientPortalToken} from '../../../../lib/client-portal-token.mjs';
 import {safeLink,textValue} from '../../../../lib/workspace-policy.mjs';
+import {pendingReviewMode,synchronizePendingReviewMode} from '../../../../lib/portal-review-mode.mjs';
 import {GetObjectCommand} from '@aws-sdk/client-s3';
 import {getSignedUrl} from '@aws-sdk/s3-request-presigner';
 
@@ -161,10 +162,11 @@ export async function GET(request,{params}){
         const pendingSet=pendingByDemand.get(demand.id);
         const pendingVersions=demandVersions.filter(version=>version.status==='sent_for_review');
         if(pendingSet){
-          reviewMode=pendingSet.review_mode||'options';
+          reviewMode=pendingReviewMode(demand.type,pendingSet.review_mode);
           visible=pendingVersions.filter(version=>version.approval_option_set_id===pendingSet.id);
         }else{
           visible=pendingVersions.filter(version=>!version.approval_option_set_id).slice(-1);
+          reviewMode=pendingReviewMode(demand.type);
         }
       }else if(demand.status==='adjustments'){
         const requestedSet=requestedByDemand.get(demand.id);
@@ -232,12 +234,28 @@ export async function POST(request,{params}){
     if(['approveArt','requestArtChanges'].includes(body.decision)){
       if(typeof body.demandId!=='string')fail('Arte inválida.');
       if(body.versionId!==null&&body.versionId!==undefined&&typeof body.versionId!=='string')fail('Opção de arte inválida.');
+      // Resolve against the current format, including cards converted after sending.
+      const {data:demand,error:demandError}=await admin.from('demands').select('id,client_id,type,status').eq('id',body.demandId).eq('client_id',access.client_id).eq('organization_id',access.organization_id).is('archived_at',null).maybeSingle();
+      if(demandError)throw demandError;
+      if(!demand||demand.status!=='with_client')fail('Esta arte não está mais aguardando aprovação.',409);
+      const mode=await synchronizePendingReviewMode(admin,demand);
+      let selectedVersion=body.versionId||null;
+      if(mode==='bundle'){
+        if(selectedVersion)fail('Este carrossel é aprovado como um conjunto. Atualize o portal e confirme a decisão.',409);
+      }else if(!mode&&pendingReviewMode(demand.type)==='bundle'){
+        // Older single-file rounds have no option set and require their version ID.
+        if(selectedVersion)fail('Este carrossel é aprovado como um conjunto. Atualize o portal e confirme a decisão.',409);
+        const {data:version,error:versionError}=await admin.from('demand_versions').select('id').eq('demand_id',demand.id).is('approval_option_set_id',null).eq('status','sent_for_review').is('removed_at',null).order('version_number',{ascending:false}).limit(1).maybeSingle();
+        if(versionError)throw versionError;
+        if(!version)fail('Esta versão não está mais aguardando aprovação.',409);
+        selectedVersion=version.id;
+      }
       const {data:decision,error:decisionError}=await admin.rpc('avesso_review_client_portal',{
         target_demand:body.demandId,
         portal_token_digest:digest,
         decision:body.decision==='approveArt'?'approve':'changes',
         note,
-        selected_version:body.versionId||null
+        selected_version:selectedVersion
       });
       if(decisionError){console.error('AVESSO client portal art decision failed',{code:decisionError.code});fail(decisionError.message||'Não foi possível registrar sua decisão.',409);}
       return reply({status:decision});

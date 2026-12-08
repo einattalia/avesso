@@ -1,5 +1,6 @@
 import {authenticate,adminDb} from '../../../lib/r2-server';
 import {fail} from '../../../lib/upload-policy.mjs';
+import {synchronizePendingReviewMode} from '../../../lib/portal-review-mode.mjs';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -91,8 +92,9 @@ export async function POST(request){
    const art=checked(await (client?artQuery.eq('client_id',client.id):artQuery).maybeSingle());
    if(!art||art.project_id!==(project?.id||null))fail('Arte indisponível.',404);
    const publishDate=dateValue(b.publishDate),publishTime=publishDate?timeValue(b.publishTime):null;
-   const row=checked(await admin.from('demands').update({title,type:clean(b.type,80)||'Criativo estático',briefing:clean(b.briefing,20000)||null,notes:clean(b.notes,20000)||null,responsible_name:responsibleName,responsible_member_id:responsibleMemberId,due_date:dateValue(b.dueDate),publish_date:publishDate,publish_time:publishTime}).eq('id',b.demandId).eq('organization_id',organizationId).is('archived_at',null).select('id,project_id,title,type,briefing,notes,responsible_name,responsible_member_id,due_date,publish_date,publish_time').maybeSingle());
+   const row=checked(await admin.from('demands').update({title,type:clean(b.type,80)||'Criativo estático',briefing:clean(b.briefing,20000)||null,notes:clean(b.notes,20000)||null,responsible_name:responsibleName,responsible_member_id:responsibleMemberId,due_date:dateValue(b.dueDate),publish_date:publishDate,publish_time:publishTime}).eq('id',b.demandId).eq('organization_id',organizationId).is('archived_at',null).select('id,project_id,client_id,status,title,type,briefing,notes,responsible_name,responsible_member_id,due_date,publish_date,publish_time').maybeSingle());
    if(!row)fail('Arte indisponível.',404);
+   await synchronizePendingReviewMode(admin,row);
    return Response.json({art:row},{headers});
   }
  }catch(e){

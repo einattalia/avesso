@@ -22,6 +22,7 @@ async function fixture({foreignClient=false,expired=false,revoked=false,versionS
     if(name==='node:crypto')return synthetic({createCipheriv,createDecipheriv,createHash,randomBytes});
     if(name.endsWith('r2-server'))return synthetic({adminDb:()=>db,config:()=>{throw new Error('R2 should not be used in this fixture')}});
     if(name.endsWith('upload-policy.mjs'))return synthetic({fail(message,status=400){const e=new Error(message);e.status=status;throw e}});
+    if(name.endsWith('portal-review-mode.mjs'))return new vm.SourceTextModule(await readFile(new URL('../lib/portal-review-mode.mjs',import.meta.url),'utf8'),{context});
     if(name.endsWith('approval-token.mjs'))return new vm.SourceTextModule(await readFile(new URL('../lib/approval-token.mjs',import.meta.url),'utf8'),{context});
     if(name==='@aws-sdk/client-s3')return synthetic({GetObjectCommand:class{}});
     if(name==='@aws-sdk/s3-request-presigner')return synthetic({getSignedUrl:async()=>''});
@@ -45,5 +46,5 @@ test('public approval rejects expired, revoked and cross-client links',async()=>
 
 test('approval is submitted to the server-side atomic approval function',async()=>{
   const f=await fixture();const r=await f.post();
-  assert.deepEqual(r.body,{status:'approved'});assert.equal(f.calls[0].name,'avesso_approve_public_link');assert.equal(f.calls[0].args.token_digest,createHash('sha256').update(f.token).digest('hex'));
+  assert.deepEqual(r.body,{status:'approved'});assert.equal(f.calls[0].name,'avesso_review_public_link_v2');assert.equal(f.calls[0].args.token_digest,createHash('sha256').update(f.token).digest('hex'));
 });
