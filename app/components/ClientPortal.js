@@ -129,8 +129,54 @@ function PortalIdeas({items,token,onRefresh,onBack}){
 
 export default function ClientPortal({token}){
  const [data,setData]=useState(null),[tab,setTab]=useState('mes'),[selectedMonth,setSelectedMonth]=useState(''),[notificationTarget,setNotificationTarget]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[working,setWorking]=useState(''),[evaluationWorking,setEvaluationWorking]=useState(''),[notes,setNotes]=useState({}),[actionError,setActionError]=useState('');
- async function loadPortal(){const r=await fetch('/api/client-portal/'+encodeURIComponent(token),{cache:'no-store'});const b=await r.json();if(!r.ok)throw new Error(b.error||'Este link não está disponível.');setData(b)}
- useEffect(()=>{let active=true;fetch('/api/client-portal/'+encodeURIComponent(token),{cache:'no-store'}).then(async r=>{const b=await r.json();if(!r.ok)throw new Error(b.error||'Este link não está disponível.');return b}).then(b=>{if(active)setData(b)}).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[token]);
+ const refreshRef=useRef({sequence:0,active:false,background:false,media:new Map()});
+ const loadPortal=useCallback(async({background=false}={})=>{
+  const refresh=refreshRef.current;
+  if(!refresh.active||background&&(refresh.background||refresh.pending))return;
+  const sequence=++refresh.sequence;
+  refresh.pending=true;
+  if(background)refresh.background=true;
+  try{
+   const r=await fetch('/api/client-portal/'+encodeURIComponent(token),{cache:'no-store'});
+   const b=await r.json();
+   if(!refresh.active||sequence!==refresh.sequence)return;
+   if(!r.ok){
+    const failure=new Error(b.error||'Este link não está disponível.');
+    failure.status=r.status;
+    throw failure;
+   }
+   // Keep unchanged artwork URLs stable during background refreshes so
+   // images and playing videos are not reloaded every time a card is checked.
+   const now=Date.now(),media=new Map();
+   for(const art of b.arts||[])for(const asset of art.assets||[]){
+    const prior=refresh.media.get(asset.id);
+    let sameFile=false;
+    try{sameFile=!!prior&&new URL(prior.url).origin===new URL(asset.fileUrl).origin&&new URL(prior.url).pathname===new URL(asset.fileUrl).pathname}catch{}
+    if(sameFile&&now-prior.at<240000){asset.fileUrl=prior.url;media.set(asset.id,prior)}
+    else media.set(asset.id,{url:asset.fileUrl,at:now});
+   }
+   refresh.media=media;
+   setData(b);setError('');
+  }catch(e){
+   if(!refresh.active||sequence!==refresh.sequence)return;
+   if(e.status===401||e.status===403||e.status===404){refresh.media.clear();setData(null);setError(e.message)}
+   else if(!background)throw e;
+  }finally{
+   if(sequence===refresh.sequence)refresh.pending=false;
+   if(background)refresh.background=false;
+  }
+ },[token]);
+ useEffect(()=>{
+  const refresh={sequence:0,active:true,pending:false,background:false,media:new Map()};
+  refreshRef.current=refresh;
+  setData(null);setError('');setLoading(true);
+  loadPortal().catch(e=>{if(refresh.active)setError(e.message)}).finally(()=>{if(refresh.active)setLoading(false)});
+  const refreshVisible=()=>{if(document.visibilityState==='visible')void loadPortal({background:true})};
+  const interval=window.setInterval(refreshVisible,30000);
+  window.addEventListener('focus',refreshVisible);
+  document.addEventListener('visibilitychange',refreshVisible);
+  return()=>{refresh.active=false;window.clearInterval(interval);window.removeEventListener('focus',refreshVisible);document.removeEventListener('visibilitychange',refreshVisible)};
+ },[loadPortal]);
  function openNotification(event){if(event.status==='monthly_evaluation'&&event.planId){const plan=(data?.monthlyPlans||[]).find(item=>item.id===event.planId);if(plan)setSelectedMonth(String(plan.planMonth).slice(0,7));setNotificationTarget({planId:event.planId,at:Date.now()});setTab('planejamento');setActionError('')}}
  async function submitEvaluation(planId,rating,feedback){setEvaluationWorking(planId);setActionError('');try{const r=await fetch('/api/client-portal/'+encodeURIComponent(token),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision:'evaluate',planId,rating,feedback})});const b=await r.json();if(!r.ok)throw new Error(b.error||'Não foi possível salvar sua avaliação.');await loadPortal()}catch(e){setActionError(e.message||'Não foi possível salvar sua avaliação.')}finally{setEvaluationWorking('')}}
  async function respond(item,decision){const note=(notes[item.id]||'').trim();if(decision==='changes'&&note.length<3){setActionError('Descreva os ajustes necessários antes de enviar.');return}setWorking(item.id);setActionError('');try{const r=await fetch('/api/client-portal/'+encodeURIComponent(token),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({itemId:item.id,decision,note})});const b=await r.json();if(!r.ok)throw new Error(b.error||'Não foi possível registrar sua resposta.');await loadPortal()}catch(e){setActionError(e.message||'Não foi possível registrar sua resposta.')}finally{setWorking('')}}
