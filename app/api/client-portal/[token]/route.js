@@ -90,13 +90,15 @@ export async function GET(request,{params}){
       admin.from('client_report_branding').select('logo_path,primary_color,secondary_color').eq('organization_id',client.organization_id).eq('client_id',client.id).maybeSingle()
     ]);
     if(reportsError||brandingError)throw reportsError||brandingError;
+    const {data:deliveryReports,error:deliveryReportsError}=await admin.from('client_monthly_delivery_reports').select('period,snapshot,published_at').eq('organization_id',client.organization_id).eq('client_id',client.id).order('period',{ascending:false});
+    if(deliveryReportsError)throw deliveryReportsError;
     const publicMonthlyReports=(monthlyReports||[]).map(report=>{const payload={...(report.payload||{})};delete payload.attachments;return {...report,payload}});
     let reportLogoUrl=null;
     if(savedReportBranding?.logo_path){
       try{const {data:logo}=await admin.storage.from('avesso-profile-images').createSignedUrl(savedReportBranding.logo_path,3600);reportLogoUrl=logo?.signedUrl||null}catch{}
     }
     const reportBranding={logoUrl:reportLogoUrl,primaryColor:savedReportBranding?.primary_color||'#ffc928',secondaryColor:savedReportBranding?.secondary_color||'#f18523'};
-    const {data:plans,error:plansError}=await admin.from('client_monthly_plans').select('id,plan_month,approval_deadline,status,shared_at,client_rating,client_feedback,client_feedback_at').eq('organization_id',client.organization_id).eq('client_id',client.id).eq('status','shared').order('plan_month',{ascending:false});
+    const {data:plans,error:plansError}=await admin.from('client_monthly_plans').select('id,plan_month,period_start,period_end,approval_deadline,status,shared_at,client_rating,client_feedback,client_feedback_at').eq('organization_id',client.organization_id).eq('client_id',client.id).eq('status','shared').order('plan_month',{ascending:false});
     if(plansError)throw plansError;
     const planIds=(plans||[]).map(plan=>plan.id);
     let monthlyPlans=[];
@@ -112,7 +114,7 @@ export async function GET(request,{params}){
       if(teamIds.length){const {data:team,error:teamError}=await admin.from('agency_team_members').select('id,name').eq('organization_id',client.organization_id).in('id',teamIds);if(teamError)throw teamError;teamById=new Map((team||[]).map(person=>[person.id,person.name]))}
       const itemsByPlan=new Map();
       for(const item of planItems||[]){const withNames={...item,agency_suggestion:suggestions.get(item.id)||'',designerName:teamById.get(item.designer_id)||null,videomakerName:teamById.get(item.videomaker_id)||null};const list=itemsByPlan.get(item.plan_id)||[];list.push(withNames);itemsByPlan.set(item.plan_id,list)}
-      monthlyPlans=(plans||[]).map(plan=>({id:plan.id,planMonth:plan.plan_month,approvalDeadline:plan.approval_deadline||null,status:plan.status,sharedAt:plan.shared_at,clientRating:plan.client_rating,clientFeedback:plan.client_feedback,clientFeedbackAt:plan.client_feedback_at,items:itemsByPlan.get(plan.id)||[]}));
+      monthlyPlans=(plans||[]).map(plan=>({id:plan.id,planMonth:plan.plan_month,periodStart:plan.period_start,periodEnd:plan.period_end,approvalDeadline:plan.approval_deadline||null,status:plan.status,sharedAt:plan.shared_at,clientRating:plan.client_rating,clientFeedback:plan.client_feedback,clientFeedbackAt:plan.client_feedback_at,items:itemsByPlan.get(plan.id)||[]}));
     }
     const references=await loadSharedReferences(admin,client);
     const {data:demands,error:demandError}=await admin.from('demands').select('id,title,type,status,publish_date,publish_time,approved_at,delivered_at,updated_at').eq('organization_id',client.organization_id).eq('client_id',client.id).is('archived_at',null).in('status',['with_client','adjustments','approved','awaiting_scheduling','scheduled','delivered','posted']).order('publish_date',{ascending:true,nullsFirst:false});
@@ -131,7 +133,7 @@ export async function GET(request,{params}){
       .in('to_status',['with_client','approved','adjustments']).order('created_at',{ascending:false}).limit(50);
     if(activityError)throw activityError;
     const notifications=(activity||[]).map(event=>({id:event.id,demandId:event.demand_id,status:event.to_status,createdAt:event.created_at,title:event.demand?.title||'Arte'}));
-    if(!ids.length)return Response.json({clientId:client.id,clientName:client.name,clientLogoUrl,arts:[],references,monthlyPlans,monthlyReports:publicMonthlyReports,reportBranding,notifications},{headers});
+    if(!ids.length)return Response.json({clientId:client.id,clientName:client.name,clientLogoUrl,arts:[],references,monthlyPlans,monthlyReports:publicMonthlyReports,deliveryReports:deliveryReports||[],reportBranding,notifications},{headers});
     const [{data:versions,error:versionsError},{data:sets,error:setsError}]=await Promise.all([
       admin.from('demand_versions').select('id,demand_id,version_number,status,file_name,file_size,mime_type,storage_path,storage_provider,caption,approval_option_set_id,removed_at').in('demand_id',ids).in('status',['sent_for_review','approved','changes_requested']).is('removed_at',null).order('version_number',{ascending:true}),
       admin.from('approval_option_sets').select('id,demand_id,state,selected_version_id,review_mode,review_note,created_at').in('demand_id',ids).in('state',['pending','selected','changes_requested']).order('created_at',{ascending:false})
@@ -194,7 +196,7 @@ export async function GET(request,{params}){
       const referenceDate=demand.publish_date||demand.delivered_at||demand.approved_at||demand.updated_at||null;
       arts.push({id:demand.id,title:demand.title,type:demand.type,status:demand.status,reviewMode,referenceMonth:referenceDate?String(referenceDate).slice(0,7):null,publishDate:demand.publish_date||null,publishTime:demand.publish_time||null,approvedAt:demand.approved_at||null,deliveredAt:demand.delivered_at||null,reviewNote,assets});
     }
-    return Response.json({clientId:client.id,clientName:client.name,clientLogoUrl,arts,references,monthlyPlans,monthlyReports:publicMonthlyReports,reportBranding,notifications},{headers});
+    return Response.json({clientId:client.id,clientName:client.name,clientLogoUrl,arts,references,monthlyPlans,monthlyReports:publicMonthlyReports,deliveryReports:deliveryReports||[],reportBranding,notifications},{headers});
   }catch(error){
     if(!error.status)console.error('AVESSO client portal read failed',{code:error.code||error.name});
     return reply({error:error.status?error.message:'Não foi possível carregar o portal.'},error.status||500);

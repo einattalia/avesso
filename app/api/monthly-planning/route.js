@@ -36,6 +36,57 @@ async function getPlan(admin,client,planId){
   if(!plan)fail('Planejamento indisponível.',404);
   return plan;
 }
+const productionFields='id,title,type,status,responsible_name,created_at,publish_date,delivered_at,planning_item_id,planning_extra_month';
+function calendarPeriod(month){
+  const [year,number]=month.split('-').map(Number);
+  return {period_start:month,period_end:new Date(Date.UTC(year,number,0)).toISOString().slice(0,10)};
+}
+function validDate(value){
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value+'T00:00:00Z'))||new Date(value+'T00:00:00Z').toISOString().slice(0,10)!==value)fail('Informe uma data válida.');
+  return value;
+}
+function localDate(value){
+  const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(value));
+  const part=Object.fromEntries(parts.map(p=>[p.type,p.value]));
+  return part.year+'-'+part.month+'-'+part.day;
+}
+async function validatePeriod(admin,client,planId,start,end){
+  if(end<start)fail('A data final deve ser igual ou posterior à inicial.');
+  const plans=checked(await admin.from('client_monthly_plans').select('id,plan_month,period_start,period_end').eq('organization_id',client.organization_id).eq('client_id',client.id));
+  for(const p of plans){if(p.id===planId)continue;const other={...calendarPeriod(p.plan_month),...Object.fromEntries(Object.entries(p).filter(([,v])=>v!=null))};if(p.plan_month===start.slice(0,7)+'-01')fail('Já existe um planejamento iniciado neste mês.',409);if(start<=other.period_end&&end>=other.period_start)fail('Este período se sobrepõe a outro planejamento do cliente. Ajuste as datas para evitar dupla contagem.',409)}
+}
+function productionQuery(admin,client){
+  return admin.from('demands').select(productionFields).eq('organization_id',client.organization_id).eq('client_id',client.id).is('archived_at',null);
+}
+async function getExtras(admin,client,month=null){
+  const plans=checked(await admin.from('client_monthly_plans').select('plan_month,period_start,period_end').eq('organization_id',client.organization_id).eq('client_id',client.id).order('plan_month',{ascending:false}));
+  const ranges=plans.map(p=>({plan_month:p.plan_month,period_start:p.period_start||p.plan_month,period_end:p.period_end||calendarPeriod(p.plan_month).period_end}));
+  const rows=[];
+  for(let offset=0;;offset+=500){
+    let q=productionQuery(admin,client).not('planning_extra_month','is',null);
+    const batch=checked(await q.order('created_at',{ascending:false}).order('id').range(offset,offset+499))||[];
+    for(const card of batch){const day=localDate(card.created_at),period=ranges.find(p=>day>=p.period_start&&day<=p.period_end)?.plan_month||card.planning_extra_month;if(!month||period===month)rows.push({...card,planning_extra_month:period})}
+    if(batch.length<500)return rows;
+  }
+}
+async function getLinkedProduction(admin,client,items){
+  const ids=items.map(item=>item.id),rows=[];
+  for(let i=0;i<ids.length;i+=100){
+    rows.push(...(checked(await productionQuery(admin,client).in('planning_item_id',ids.slice(i,i+100)))||[]));
+  }
+  return rows;
+}
+async function getDeliveryReport(admin,client,period){
+  return checked(await admin.from('client_monthly_delivery_reports').select('period,snapshot,published_at').eq('organization_id',client.organization_id).eq('client_id',client.id).eq('period',period).maybeSingle());
+}
+const delivered=card=>['posted','delivered'].includes(card.status);
+function makeDeliverySnapshot(items,extras,production){
+  const byItem=new Map(production.map(card=>[card.planning_item_id,card]));
+  const fields=card=>card?{productionTitle:card.title,productionType:card.type,productionStatus:card.status,publishDate:card.publish_date,deliveredAt:card.delivered_at}:null;
+  const rows=[...items.map(item=>({kind:'planned',title:item.title,format:item.format,planStatus:item.status,production:fields(byItem.get(item.id))})),...extras.map(card=>({kind:'extra',title:card.title,format:card.type,production:fields(card)}))];
+  const countDelivered=[...production,...extras].filter(delivered).length;
+  return {planned:items.length,extras:extras.length,produced:production.length+extras.length,delivered:countDelivered,pending:rows.length-countDelivered,rows};
+}
 async function logEvents(admin,plan,items,event,actorName,note=''){
   if(!items.length)return;
   const rows=items.map(item=>({plan_id:plan.id,item_id:item.id,organization_id:plan.organization_id,client_id:plan.client_id,actor_type:'agency',event,actor_name:actorName,note,snapshot:snapshotOf(item)}));
@@ -50,29 +101,62 @@ export async function POST(request){
     const {admin,user,client}=await agencyForClient(request,body.clientId);
     const actorName=(user.email||'Equipe Avesso').slice(0,160);
     if(body.action==='listPlans'){
-      const plans=checked(await admin.from('client_monthly_plans').select('id,plan_month,approval_deadline,status,updated_at,shared_at').eq('client_id',client.id).eq('organization_id',client.organization_id).order('plan_month',{ascending:false}));
+      const plans=checked(await admin.from('client_monthly_plans').select('id,plan_month,period_start,period_end,approval_deadline,status,updated_at,shared_at').eq('client_id',client.id).eq('organization_id',client.organization_id).order('plan_month',{ascending:false}));
       const ids=plans.map(plan=>plan.id);
       const items=ids.length?checked(await admin.from('client_monthly_plan_items').select('plan_id,status').in('plan_id',ids).is('removed_at',null)):[];
       const counts=new Map();
       for(const item of items){const count=counts.get(item.plan_id)||{total:0,pending:0,approved:0,changes:0};count.total++;if(item.status==='pending')count.pending++;if(item.status==='approved')count.approved++;if(item.status==='changes_requested')count.changes++;counts.set(item.plan_id,count)}
-      return reply({plans:plans.map(plan=>({...plan,ideaCounts:counts.get(plan.id)||{total:0,pending:0,approved:0,changes:0}}))});
+      const extras=await getExtras(admin,client),extraCounts=new Map();
+      for(const row of extras){const key=row.planning_extra_month;extraCounts.set(key,(extraCounts.get(key)||0)+1)}
+      const byMonth=new Map(plans.map(plan=>[plan.plan_month,{...plan,ideaCounts:counts.get(plan.id)||{total:0,pending:0,approved:0,changes:0},extraCount:extraCounts.get(plan.plan_month)||0}]));
+      for(const [month,count] of extraCounts){if(!byMonth.has(month))byMonth.set(month,{id:null,plan_month:month,status:'extras_only',ideaCounts:{total:0},extraCount:count})}
+      const reports=checked(await admin.from('client_monthly_delivery_reports').select('period').eq('organization_id',client.organization_id).eq('client_id',client.id));
+      for(const report of reports){if(!byMonth.has(report.period))byMonth.set(report.period,{id:null,plan_month:report.period,status:'extras_only',ideaCounts:{total:0},extraCount:0})}
+      return reply({plans:[...byMonth.values()].sort((a,b)=>b.plan_month.localeCompare(a.plan_month))});
     }
     if(body.action==='load'){
-      const plan=checked(await admin.from('client_monthly_plans').select('*').eq('client_id',client.id).eq('organization_id',client.organization_id).eq('plan_month',validMonth(body.month)).maybeSingle());
-      if(!plan)return reply({plan:null,items:[],events:[]});
+      const targetMonth=validMonth(body.month);
+      const [plan,extras,deliveryReport]=await Promise.all([
+        admin.from('client_monthly_plans').select('*').eq('client_id',client.id).eq('organization_id',client.organization_id).eq('plan_month',targetMonth).maybeSingle().then(checked),
+        getExtras(admin,client,targetMonth),getDeliveryReport(admin,client,targetMonth)
+      ]);
+      if(!plan)return reply({plan:null,items:[],events:[],extras,production:[],deliveryReport});
       const items=checked(await admin.from('client_monthly_plan_items').select('*').eq('plan_id',plan.id).is('removed_at',null).order('position',{ascending:true}).order('created_at',{ascending:true}));
       const events=checked(await admin.from('client_monthly_plan_item_events').select('id,item_id,event,actor_type,actor_name,note,snapshot,created_at').eq('plan_id',plan.id).order('created_at',{ascending:false}).limit(250));
       const suggestions=new Map();for(const event of events){if(event.actor_type==='agency'&&!suggestions.has(event.item_id))suggestions.set(event.item_id,event.snapshot?.agency_suggestion||'')}
-      return reply({plan,items:items.map(item=>({...item,agency_suggestion:suggestions.get(item.id)||''})),events});
+      const production=await getLinkedProduction(admin,client,items);
+      return reply({plan,items:items.map(item=>({...item,agency_suggestion:suggestions.get(item.id)||''})),events,extras,production,deliveryReport});
+    }
+    if(body.action==='publishDeliveryReport'){
+      const period=validMonth(body.month);
+      const plan=checked(await admin.from('client_monthly_plans').select('id,status,period_start,period_end').eq('organization_id',client.organization_id).eq('client_id',client.id).eq('plan_month',period).maybeSingle());
+      if(plan&&plan.status!=='shared')fail('Compartilhe o planejamento antes de publicar o relatório de fechamento.',409);
+      const items=plan?checked(await admin.from('client_monthly_plan_items').select('id,title,format,status').eq('plan_id',plan.id).eq('organization_id',client.organization_id).eq('client_id',client.id).is('removed_at',null).order('position')):[];
+      const [extras,production]=await Promise.all([getExtras(admin,client,period),getLinkedProduction(admin,client,items)]);
+      const cards=[...production,...extras];
+      if(!cards.length||!cards.every(delivered))fail('Conclua todos os cards vinculados e extras antes de publicar o fechamento.',409);
+      const snapshot={...makeDeliverySnapshot(items,extras,production),periodStart:plan?.period_start||period,periodEnd:plan?.period_end||calendarPeriod(period).period_end};
+      const deliveryReport=checked(await admin.from('client_monthly_delivery_reports').upsert({organization_id:client.organization_id,client_id:client.id,period,snapshot,published_at:new Date().toISOString()},{onConflict:'organization_id,client_id,period'}).select('period,snapshot,published_at').single());
+      return reply({deliveryReport});
     }
     if(body.action==='create'){
       const planMonth=validMonth(body.month);
       const existing=checked(await admin.from('client_monthly_plans').select('*').eq('client_id',client.id).eq('plan_month',planMonth).maybeSingle());
       if(existing)return reply({plan:existing,created:false});
-      const plan=checked(await admin.from('client_monthly_plans').insert({client_id:client.id,organization_id:client.organization_id,plan_month:planMonth,status:'draft'}).select('*').single());
+      const dates=body.startDate&&body.endDate?{period_start:validDate(body.startDate),period_end:validDate(body.endDate)}:calendarPeriod(planMonth);
+      if(dates.period_start.slice(0,7)!==body.month)fail('O mês de início não corresponde ao período.');
+      await validatePeriod(admin,client,null,dates.period_start,dates.period_end);
+      const plan=checked(await admin.from('client_monthly_plans').insert({client_id:client.id,organization_id:client.organization_id,plan_month:planMonth,...dates,status:'draft'}).select('*').single());
       return reply({plan,created:true});
     }
     const plan=await getPlan(admin,client,body.planId);
+    if(body.action==='savePeriod'){
+      const start=validDate(body.startDate),end=validDate(body.endDate),newMonth=validMonth(start.slice(0,7));
+      await validatePeriod(admin,client,plan.id,start,end);
+      if(newMonth!==plan.plan_month&&await getDeliveryReport(admin,client,plan.plan_month))fail('Este mês já tem relatório publicado. Não é possível mudar o mês de início.',409);
+      const saved=checked(await admin.from('client_monthly_plans').update({plan_month:newMonth,period_start:start,period_end:end,updated_at:new Date().toISOString()}).eq('id',plan.id).eq('organization_id',client.organization_id).eq('client_id',client.id).select('*').single());
+      return reply({plan:saved});
+    }
     if(body.action==='deletePlan'){
       checked(await admin.from('client_monthly_plans').delete().eq('id',plan.id).eq('client_id',client.id).eq('organization_id',client.organization_id));
       return reply({deleted:true});
@@ -88,7 +172,9 @@ export async function POST(request){
       if(monthFromDate(newMonth)===monthFromDate(plan.plan_month))return reply({plan,changed:false});
       const conflict=checked(await admin.from('client_monthly_plans').select('id').eq('client_id',client.id).eq('plan_month',newMonth).neq('id',plan.id).maybeSingle());
       if(conflict)fail('Já existe um planejamento para o mês escolhido.',409);
-      const updated=checked(await admin.from('client_monthly_plans').update({plan_month:newMonth,updated_at:new Date().toISOString()}).eq('id',plan.id).eq('client_id',client.id).eq('organization_id',client.organization_id).select('*').single());
+      const dates=calendarPeriod(newMonth);await validatePeriod(admin,client,plan.id,dates.period_start,dates.period_end);
+      if(await getDeliveryReport(admin,client,plan.plan_month))fail('Este mês já tem relatório publicado. Não é possível mudar o mês de início.',409);
+      const updated=checked(await admin.from('client_monthly_plans').update({plan_month:newMonth,...dates,updated_at:new Date().toISOString()}).eq('id',plan.id).eq('client_id',client.id).eq('organization_id',client.organization_id).select('*').single());
       return reply({plan:updated,changed:true});
     }
     if(body.action==='saveItem'){
