@@ -65,14 +65,18 @@ async function getExtras(admin,client,month=null){
   for(let offset=0;;offset+=500){
     let q=productionQuery(admin,client).not('planning_extra_month','is',null);
     const batch=checked(await q.order('created_at',{ascending:false}).order('id').range(offset,offset+499))||[];
-    for(const card of batch){const day=localDate(card.created_at),period=ranges.find(p=>day>=p.period_start&&day<=p.period_end)?.plan_month||card.planning_extra_month;if(!month||period===month)rows.push({...card,planning_extra_month:period})}
+    for(const card of batch){const period=card.planning_extra_month;if(!month||period===month)rows.push({...card,planning_extra_month:period})}
     if(batch.length<500)return rows;
   }
 }
-async function getLinkedProduction(admin,client,items){
+async function getLinkedProduction(admin,client,items,plan){
   const ids=items.map(item=>item.id),rows=[];
   for(let i=0;i<ids.length;i+=100){
     rows.push(...(checked(await productionQuery(admin,client).in('planning_item_id',ids.slice(i,i+100)))||[]));
+  }
+  if(plan){
+    const project=checked(await admin.from('production_projects').select('id').eq('organization_id',client.organization_id).eq('client_id',client.id).eq('planning_plan_id',plan.id).maybeSingle());
+    if(project){for(let offset=0;;offset+=500){const batch=checked(await productionQuery(admin,client).eq('project_id',project.id).is('planning_item_id',null).is('planning_extra_month',null).order('id').range(offset,offset+499))||[];rows.push(...batch);if(batch.length<500)break}}
   }
   return rows;
 }
@@ -83,9 +87,9 @@ const delivered=card=>['posted','delivered'].includes(card.status);
 function makeDeliverySnapshot(items,extras,production){
   const byItem=new Map(production.map(card=>[card.planning_item_id,card]));
   const fields=card=>card?{productionTitle:card.title,productionType:card.type,productionStatus:card.status,publishDate:card.publish_date,deliveredAt:card.delivered_at}:null;
-  const rows=[...items.map(item=>({kind:'planned',title:item.title,format:item.format,planStatus:item.status,production:fields(byItem.get(item.id))})),...extras.map(card=>({kind:'extra',title:card.title,format:card.type,production:fields(card)}))];
+  const rows=[...items.map(item=>({kind:'planned',title:item.title,format:item.format,planStatus:item.status,production:fields(byItem.get(item.id))})),...production.filter(card=>!card.planning_item_id).map(card=>({kind:'manual',title:card.title,format:card.type,production:fields(card)})),...extras.map(card=>({kind:'extra',title:card.title,format:card.type,production:fields(card)}))];
   const countDelivered=[...production,...extras].filter(delivered).length;
-  return {planned:items.length,extras:extras.length,produced:production.length+extras.length,delivered:countDelivered,pending:rows.length-countDelivered,rows};
+  return {planned:items.length,extras:extras.length,manual:production.filter(card=>!card.planning_item_id).length,produced:production.length+extras.length,delivered:countDelivered,pending:rows.length-countDelivered,rows};
 }
 async function logEvents(admin,plan,items,event,actorName,note=''){
   if(!items.length)return;
@@ -124,7 +128,7 @@ export async function POST(request){
       const items=checked(await admin.from('client_monthly_plan_items').select('*').eq('plan_id',plan.id).is('removed_at',null).order('position',{ascending:true}).order('created_at',{ascending:true}));
       const events=checked(await admin.from('client_monthly_plan_item_events').select('id,item_id,event,actor_type,actor_name,note,snapshot,created_at').eq('plan_id',plan.id).order('created_at',{ascending:false}).limit(250));
       const suggestions=new Map();for(const event of events){if(event.actor_type==='agency'&&!suggestions.has(event.item_id))suggestions.set(event.item_id,event.snapshot?.agency_suggestion||'')}
-      const production=await getLinkedProduction(admin,client,items);
+      const production=await getLinkedProduction(admin,client,items,plan);
       return reply({plan,items:items.map(item=>({...item,agency_suggestion:suggestions.get(item.id)||''})),events,extras,production,deliveryReport});
     }
     if(body.action==='publishDeliveryReport'){
@@ -132,7 +136,7 @@ export async function POST(request){
       const plan=checked(await admin.from('client_monthly_plans').select('id,status,period_start,period_end').eq('organization_id',client.organization_id).eq('client_id',client.id).eq('plan_month',period).maybeSingle());
       if(plan&&plan.status!=='shared')fail('Compartilhe o planejamento antes de publicar o relatório de fechamento.',409);
       const items=plan?checked(await admin.from('client_monthly_plan_items').select('id,title,format,status').eq('plan_id',plan.id).eq('organization_id',client.organization_id).eq('client_id',client.id).is('removed_at',null).order('position')):[];
-      const [extras,production]=await Promise.all([getExtras(admin,client,period),getLinkedProduction(admin,client,items)]);
+      const [extras,production]=await Promise.all([getExtras(admin,client,period),getLinkedProduction(admin,client,items,plan)]);
       const cards=[...production,...extras];
       if(!cards.length||!cards.every(delivered))fail('Conclua todos os cards vinculados e extras antes de publicar o fechamento.',409);
       const snapshot={...makeDeliverySnapshot(items,extras,production),periodStart:plan?.period_start||period,periodEnd:plan?.period_end||calendarPeriod(period).period_end};
