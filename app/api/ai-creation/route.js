@@ -1,9 +1,39 @@
 import {authenticate,briefingAccess,adminDb} from '../../../lib/r2-server';
 import {fail} from '../../../lib/upload-policy.mjs';
-import {creationPrompt,responseText,claudeResponseText,creationTools,agentTeam} from '../../../lib/ai-creation.mjs';
+import {creationPrompt,responseText,claudeResponseText,creationTools,agentTeam,defaultAgentProfiles,validateAgentProfiles} from '../../../lib/ai-creation.mjs';
 
 import {reservationParameters,billableUsage,asMicros,validatedLimits} from '../../../lib/ai-finance.mjs';
+import {randomUUID} from 'node:crypto';
 const financialRoles=['super_admin','agency_owner','agency_admin'];
+async function agentConfig(admin,org){
+ const row=checked(await admin.from('ai_agent_settings').select('profiles,revision,updated_at').eq('organization_id',org).maybeSingle());
+ return {profiles:row?validateAgentProfiles(row.profiles):defaultAgentProfiles,revision:row?.revision||'default',updatedAt:row?.updated_at||null};
+}
+async function agents(db,user,b){
+ if(typeof b.organizationId!=='string')fail('Selecione uma agência.');
+ const members=checked(await db.from('organization_members').select('role').eq('organization_id',b.organizationId).eq('user_id',user.id).eq('is_active',true));
+ if(!members?.some(m=>m.role&&m.role!=='client_user'))fail('Somente a equipe da agência pode consultar os agentes.',403);
+ const canEdit=members.some(m=>financialRoles.includes(m.role)),admin=adminDb();
+ if(b.action==='agents_save'){
+  if(!canEdit)fail('Somente administradores podem configurar agentes.',403);
+  const profiles=validateAgentProfiles(b.profiles);
+  if(typeof b.revision!=='string')fail('Atualize as configurações antes de salvar.');
+  const current=await agentConfig(admin,b.organizationId);
+  if(current.revision!==b.revision)fail('A configuração dos agentes mudou. Atualize e tente novamente.',409);
+  const revision=randomUUID(),updatedAt=new Date().toISOString();
+  const payload={profiles,revision,updated_at:updatedAt,updated_by:user.id};
+  if(current.revision==='default'){
+   const result=await admin.from('ai_agent_settings').insert({...payload,organization_id:b.organizationId});
+   if(result.error?.code==='23505')fail('A configuração mudou. Atualize e tente novamente.',409);
+   checked(result);
+  }else{
+   const result=checked(await admin.from('ai_agent_settings').update(payload).eq('organization_id',b.organizationId).eq('revision',b.revision).select('revision').maybeSingle());
+   if(!result)fail('A configuração mudou. Atualize e tente novamente.',409);
+  }
+  return Response.json({profiles,revision,updatedAt,canEdit},{headers});
+ }
+ return Response.json({...await agentConfig(admin,b.organizationId),canEdit},{headers});
+}
 async function finance(db,user,b){
  if(typeof b.organizationId!=='string')fail('Selecione uma agência.');
  const m=checked(await db.from('organization_members').select('role').eq('organization_id',b.organizationId).eq('user_id',user.id).eq('is_active',true));
@@ -35,6 +65,7 @@ export async function POST(request){
   const {db,user}=await authenticate(request);
   const raw=await request.text();if(raw.length>32000)fail('O briefing ultrapassou o limite.',413);
   let b;try{b=JSON.parse(raw)}catch{fail('Pedido inválido.')}
+  if(b&&['agents','agents_save'].includes(b.action))return await agents(db,user,b);
   if(b&&['finance','finance_save','finance_reconcile'].includes(b.action))return await finance(db,user,b);
   if(!b||typeof b.clientId!=='string')fail('Selecione um cliente.');
   const {d}=await briefingAccess(db,user,b.clientId);
@@ -52,7 +83,13 @@ export async function POST(request){
   const client=checked(await db.from('clients').select('name').eq('id',d.client_id).single());
   const materials=checked(await db.from('client_materials').select('title,body,category').eq('client_id',d.client_id).eq('section','branding').order('updated_at',{ascending:false}).limit(12));
   const context=(materials||[]).map(m=>`${m.title}\n${m.body||''}`).join('\n\n').slice(0,12000);
-  const input=creationPrompt({...fields,clientName:client.name,context});
+  let agentProfile;
+  if(agentTeam.some(a=>a.id===fields.tool)){
+   const config=await agentConfig(adminDb(),d.organization_id);
+   if(b.agentRevision!==undefined&&b.agentRevision!==config.revision)fail('A configuração dos agentes foi alterada. Atualize e reinicie a missão.',409);
+   agentProfile=config.profiles[fields.tool];
+  }
+  const input=creationPrompt({...fields,clientName:client.name,context,agentProfile});
   const claude=provider==='anthropic';
   const model=claude?(process.env.ANTHROPIC_TEXT_MODEL||'claude-sonnet-5-5'):(process.env.OPENAI_TEXT_MODEL||'gpt-6-luna');
   const params=reservationParameters(provider,model,input);

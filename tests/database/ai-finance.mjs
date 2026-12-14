@@ -26,5 +26,7 @@ assert.match((await reserve()).reason,/cliente/);
 await db.query("update ai_budget_settings set client_limits='{}',agent_limits=jsonb_build_object('agent_atlas',0) where organization_id=$1",[o]);assert.match((await reserve()).reason,/agente/);
 assert.equal((await reserve('agent_gaia')).ok,true);
 const perms=(await db.query("select has_function_privilege('authenticated','public.avesso_ai_summary(uuid)','execute') as summary,has_table_privilege('authenticated','public.ai_usage_ledger','select') as ledger,has_function_privilege('service_role','public.avesso_ai_reserve(uuid,uuid,text,uuid,text,text,text,integer,integer,numeric,numeric)','execute') as service")).rows[0];assert.equal(perms.summary,false);assert.equal(perms.ledger,false);assert.equal(perms.service,true);
+assert.equal((await db.query("select has_table_privilege('authenticated','public.ai_agent_settings','select') as allowed")).rows[0].allowed,false);
+assert.equal((await db.query("select has_table_privilege('service_role','public.ai_agent_settings','update') as allowed")).rows[0].allowed,true);
 console.log('PASS PostgreSQL: budget off by default, reservations, settlement, carryover, scoped limits and permissions');
 await db.close();

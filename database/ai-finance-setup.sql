@@ -102,3 +102,16 @@ begin
 end $$;
 revoke all on function public.avesso_ai_reconcile(uuid,uuid,uuid,integer,integer,text) from public,anon,authenticated;
 grant execute on function public.avesso_ai_reconcile(uuid,uuid,uuid,integer,integer,text) to service_role;
+
+
+-- Per-agency operating procedures. No direct access for browser roles.
+create table if not exists public.ai_agent_settings (
+ organization_id uuid primary key references public.organizations(id) on delete cascade,
+ profiles jsonb not null check(jsonb_typeof(profiles)='object' and octet_length(profiles::text)<=64000),
+ revision uuid not null default gen_random_uuid(),
+ updated_at timestamptz not null default now(),
+ updated_by uuid not null
+);
+alter table public.ai_agent_settings enable row level security;
+revoke all on public.ai_agent_settings from public,anon,authenticated;
+grant select,insert,update on public.ai_agent_settings to service_role;

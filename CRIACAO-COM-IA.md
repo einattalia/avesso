@@ -35,7 +35,7 @@ O bloqueio de chamadas simultâneas é local à instância; não constitui cota 
 
 O Laboratório IA passa a ter um fluxo colaborativo iniciado pelo botão Executar equipe. Atlas (diagnóstico de contexto), Gaia (estratégia), Luna (conteúdo) e Steve (revisão) executam em sequência, cada um recebendo a missão original e a saída anterior. Se houver falha, o fluxo para e indica a etapa. A seleção do cliente e do provedor é mantida durante a execução.
 
-O piloto usa os endpoints autorizados já existentes, sem nova tabela, sem n8n e sem pesquisa web. Cada execução pode gerar até quatro chamadas cobradas separadamente pelo provedor. A duração depende do provedor, e a execução exige a página aberta. O resultado final pode ser editado e salvo no histórico privado existente. O envio manual para Produção, se escolhido, mantém o comportamento atual de criar um único card; não cria um calendário nem publica conteúdo.
+O piloto usa os endpoints autorizados e as novas tabelas de configuração e consumo, sem n8n e sem pesquisa web. Cada execução pode gerar até quatro chamadas cobradas separadamente pelo provedor. A duração depende do provedor, e a execução exige a página aberta. O resultado final pode ser editado e salvo no histórico privado existente. O envio manual para Produção, se escolhido, mantém o comportamento atual de criar um único card; não cria um calendário nem publica conteúdo.
 
 Os agentes ainda não têm agenda automática, memória independente, acesso a métricas, pesquisa externa, ferramentas próprias ou execução em segundo plano. Antes do uso em produção, validar a chave do provedor, orçamento e permissões em uma prévia com cliente piloto.
 
@@ -47,3 +47,8 @@ A liquidação usa tokens informados pelo provedor e tarifa padrão sem desconto
 O painel sinaliza 50%, 80% e 100% do comprometimento enquanto aberto/atualizado, sem notificações externas. Exibe totais mensais por cliente/atividade e as últimas 100 chamadas (incluindo reservas pendentes). Não cria despesas duplicadas no financeiro operacional nem importa faturas antigas.
 Tarifas padrão verificadas em 14/12/2026: GPT-6 Luna 0,10/0,50; GPT-6 Sol e GPT-6.2 Sol 2/10; Claude Sonnet 5.5 2/10 (US$ por milhão de tokens de entrada/saída). Fontes: https://developers.openai.com/api/docs/pricing e https://platform.claude.com/docs/en/models/sonnet-5-5/overview. Modelos não tabelados bloqueiam novas chamadas até revisão do catálogo de tarifas.
 Testes: `node --experimental-vm-modules --test tests/ai-finance.test.mjs tests/agent-team.test.mjs tests/ai-creation.test.mjs` e `node tests/database/ai-finance.mjs`.
+
+
+## Configuração dos agentes
+No Laboratório IA > Configuração dos agentes, a equipe pode consultar as missões, responsabilidades e entregas esperadas de Atlas, Gaia, Luna e Steve. Administradores ativos podem personalizar os três campos, restaurar os padrões e salvar para toda a agência. Não há consumo de IA ao configurar. A ordem e os limites técnicos, financeiros, de acesso e de aprovação humana são fixos. O briefing e Branding continuam específicos por cliente. As configurações vêm exclusivamente do banco no servidor; o navegador não pode substituir procedimentos ao gerar conteúdo. Alterações não salvas impedem iniciar a equipe; alteração concorrente da revisão interrompe o fluxo antes da chamada ao provedor, exigindo atualização e nova missão.
+A configuração é instalada pelo mesmo script SQL de consumo, ainda não publicado. Teste: `node --experimental-vm-modules --test tests/agent-config.test.mjs`.
