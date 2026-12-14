@@ -23,7 +23,7 @@ export async function POST(request){
   if(!providers.some(p=>p.id===provider))fail('Selecione uma IA válida.');
   const connection=providers.find(p=>p.id===provider);
   if(!connection.configured)fail(`A geração com ${connection.name} ainda não foi ativada. Configure a chave desta IA para gerar conteúdos.`,503);
-  const fields={};for(const [key,max] of Object.entries({tool:20,topic:12000,objective:1000,audience:1000,tone:500,quantity:500,month:30})){if(b[key]!=null&&typeof b[key]!=='string')fail('Briefing inválido.');fields[key]=(b[key]||'').trim();if(fields[key].length>max)fail('Um dos campos ultrapassou o limite.');}
+  const fields={};for(const [key,max] of Object.entries({tool:20,topic:12000,objective:1000,audience:1000,tone:500,quantity:500,month:30,previous:12000})){if(b[key]!=null&&typeof b[key]!=='string')fail('Briefing inválido.');fields[key]=(b[key]||'').trim();if(fields[key].length>max)fail('Um dos campos ultrapassou o limite.');}
   if(!fields.topic)fail('Descreva o que deseja criar.');
   // Bound concurrent requests per user in this server instance; provider limits remain separate.
   if(active.has(user.id))fail('Uma criação está em andamento. Aguarde antes de gerar novamente.',429);lock=user.id;active.set(lock,true);

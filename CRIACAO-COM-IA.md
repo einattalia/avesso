@@ -30,3 +30,11 @@ O planejamento gera uma proposta textual revisável; não distribui automaticame
 Somente membros ativos da equipe têm acesso à geração. Contexto limitado a Branding do cliente selecionado; contratos, dados financeiros e anexos não são enviados. Chamadas usam `store:false`, timeout de 50 segundos e até 4.000 tokens de saída. Respostas incompletas e falhas não são apresentadas como sucesso.
 
 O bloqueio de chamadas simultâneas é local à instância; não constitui cota mensal nem limite financeiro global. Não há teto em reais implementado nesta versão. Configure orçamento/alertas na conta da API e acompanhe o consumo antes de ativar para toda a equipe.
+
+## Avesso AI — piloto da equipe de agentes
+
+O Laboratório IA passa a ter um fluxo colaborativo iniciado pelo botão Executar equipe. Atlas (diagnóstico de contexto), Gaia (estratégia), Luna (conteúdo) e Steve (revisão) executam em sequência, cada um recebendo a missão original e a saída anterior. Se houver falha, o fluxo para e indica a etapa. A seleção do cliente e do provedor é mantida durante a execução.
+
+O piloto usa os endpoints autorizados já existentes, sem nova tabela, sem n8n e sem pesquisa web. Cada execução pode gerar até quatro chamadas cobradas separadamente pelo provedor. A duração depende do provedor, e a execução exige a página aberta. O resultado final pode ser editado e salvo no histórico privado existente. O envio manual para Produção, se escolhido, mantém o comportamento atual de criar um único card; não cria um calendário nem publica conteúdo.
+
+Os agentes ainda não têm agenda automática, memória independente, acesso a métricas, pesquisa externa, ferramentas próprias ou execução em segundo plano. Antes do uso em produção, validar a chave do provedor, orçamento e permissões em uma prévia com cliente piloto.
