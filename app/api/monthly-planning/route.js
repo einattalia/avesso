@@ -125,7 +125,7 @@ export async function POST(request){
         getExtras(admin,client,targetMonth),getDeliveryReport(admin,client,targetMonth)
       ]);
       if(!plan)return reply({plan:null,items:[],events:[],extras,production:[],deliveryReport});
-      const items=checked(await admin.from('client_monthly_plan_items').select('*').eq('plan_id',plan.id).is('removed_at',null).order('position',{ascending:true}).order('created_at',{ascending:true}));
+      const items=checked(await admin.from('client_monthly_plan_items').select('*').eq('plan_id',plan.id).is('removed_at',null).order('position',{ascending:true}).order('created_at',{ascending:true}).order('id',{ascending:true}));
       const events=checked(await admin.from('client_monthly_plan_item_events').select('id,item_id,event,actor_type,actor_name,note,snapshot,created_at').eq('plan_id',plan.id).order('created_at',{ascending:false}).limit(250));
       const suggestions=new Map();for(const event of events){if(event.actor_type==='agency'&&!suggestions.has(event.item_id))suggestions.set(event.item_id,event.snapshot?.agency_suggestion||'')}
       const production=await getLinkedProduction(admin,client,items,plan);
@@ -181,6 +181,13 @@ export async function POST(request){
       const updated=checked(await admin.from('client_monthly_plans').update({plan_month:newMonth,...dates,updated_at:new Date().toISOString()}).eq('id',plan.id).eq('client_id',client.id).eq('organization_id',client.organization_id).select('*').single());
       return reply({plan:updated,changed:true});
     }
+    if(body.action==='reorderItems'){
+      const validIds=ids=>Array.isArray(ids)&&ids.length>0&&ids.length<=1000&&ids.every(id=>typeof id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))&&new Set(ids).size===ids.length;
+      if(!validIds(body.itemIds)||!validIds(body.previousIds))fail('Ordem inválida.');
+      const changed=checked(await admin.rpc('avesso_reorder_monthly_plan_items',{p_plan_id:plan.id,p_client_id:client.id,p_organization_id:client.organization_id,p_previous_ids:body.previousIds,p_item_ids:body.itemIds}));
+      if(!changed)fail('O planejamento foi alterado por outra pessoa. Atualize a página e tente novamente.',409);
+      return reply({reordered:true});
+    }
     if(body.action==='saveItem'){
       if(body.itemId&&typeof body.itemId!=='string')fail('Item inválido.');
       const title=cleanText(body.title,200,'O título',true),description=cleanText(body.description||'',20000,'A descrição');
@@ -198,7 +205,9 @@ export async function POST(request){
       const changed=!old||old.title!==title||old.description!==description||old.format!==(format||null)||old.designer_id!==(designerId||null)||old.videomaker_id!==(videomakerId||null)||oldSuggestion!==agencySuggestion;
       const status=!old?(plan.status==='shared'?'pending':'draft'):changed&&plan.status==='shared'?'pending':old.status;
       const reviewNote=changed&&plan.status==='shared'?null:old?.review_note||null;
-      const row={plan_id:plan.id,organization_id:client.organization_id,client_id:client.id,title,description,format,scheduled_date:scheduledDate,designer_id:designerId,videomaker_id:videomakerId,position:old?.position??(Number(body.position)||0),status,review_note:reviewNote,responded_at:changed&&plan.status==='shared'?null:old?.responded_at||null,updated_at:new Date().toISOString()};
+      let position=old?.position;
+      if(!old){const last=checked(await admin.from('client_monthly_plan_items').select('position').eq('plan_id',plan.id).is('removed_at',null).order('position',{ascending:false}).limit(1));position=(last?.[0]?.position??-1)+1}
+      const row={plan_id:plan.id,organization_id:client.organization_id,client_id:client.id,title,description,format,scheduled_date:scheduledDate,designer_id:designerId,videomaker_id:videomakerId,position,status,review_note:reviewNote,responded_at:changed&&plan.status==='shared'?null:old?.responded_at||null,updated_at:new Date().toISOString()};
       const saved=checked(old?await admin.from('client_monthly_plan_items').update(row).eq('id',old.id).select('*').single():await admin.from('client_monthly_plan_items').insert(row).select('*').single());
       await logEvents(admin,plan,[{...saved,agency_suggestion:agencySuggestion}],old?'edited':'created',actorName,old&&changed&&old.status==='changes_requested'?'A equipe atualizou a arte após o pedido de ajuste.':'');
       return reply({item:saved});

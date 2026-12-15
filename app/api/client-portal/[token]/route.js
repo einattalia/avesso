@@ -104,7 +104,7 @@ export async function GET(request,{params}){
     let monthlyPlans=[];
     if(planIds.length){
       const [{data:planItems,error:itemsError},{data:agencyEvents,error:agencyEventsError}]=await Promise.all([
-        admin.from('client_monthly_plan_items').select('id,plan_id,position,title,description,format,designer_id,videomaker_id,scheduled_date,status,review_note,responded_at').in('plan_id',planIds).is('removed_at',null).order('position',{ascending:true}),
+        admin.from('client_monthly_plan_items').select('id,plan_id,position,title,description,format,designer_id,videomaker_id,scheduled_date,status,review_note,responded_at').in('plan_id',planIds).is('removed_at',null).order('position',{ascending:true}).order('created_at',{ascending:true}).order('id',{ascending:true}),
         admin.from('client_monthly_plan_item_events').select('item_id,snapshot,created_at').in('plan_id',planIds).eq('actor_type','agency').order('created_at',{ascending:false})
       ]);
       if(itemsError||agencyEventsError)throw itemsError||agencyEventsError;

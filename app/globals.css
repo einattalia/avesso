@@ -396,3 +396,16 @@
 .portalDetailImageButton{display:block;width:100%;padding:0;border:0;border-radius:8px;overflow:hidden;background:#efede7;cursor:zoom-in}
 .portalDetailImageButton img{display:block;width:100%;max-height:60dvh;object-fit:contain}
 .portalAssetPreviewBackdrop,.portalCompareBackdrop{z-index:230}
+
+/* Monthly planning: aligned format sections and accessible ordering controls. */
+.monthlyPlanningGroup,.portalPlanningGroup{display:grid;gap:12px;min-width:0;margin-top:16px}
+.monthlyPlanningGroupHeading,.portalPlanningGroupHeading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;border:1px solid rgba(150,150,150,.24);border-radius:10px;background:rgba(150,150,150,.08)}
+.monthlyPlanningGroupHeading h4,.portalPlanningGroupHeading h3{margin:0;font-size:1rem;font-weight:700}
+.monthlyPlanningGroupHeading span,.portalPlanningGroupHeading span{font-size:.8rem;opacity:.75}
+.monthlyOrderControls{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.monthlyDragHandle{cursor:grab;user-select:none;font-size:1.35rem;line-height:1;padding:5px}
+.monthlyDragHandle:active{cursor:grabbing}
+.monthlyOrderButton{background:transparent;color:inherit;border:1px solid rgba(150,150,150,.4);border-radius:6px;min-width:30px;min-height:30px;cursor:pointer}
+.monthlyOrderButton:disabled{opacity:.3;cursor:default}
+.monthlyOrderButton:focus-visible{outline:2px solid #d0a800;outline-offset:2px}
+.monthlyDropTarget{outline:2px dashed #d0a800;outline-offset:2px}
