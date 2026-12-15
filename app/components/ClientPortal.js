@@ -1,6 +1,7 @@
 'use client';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {downloadMonthlyPlanPdf,downloadMonthlyDeliveryPdf} from '../../lib/monthly-plan-pdf.mjs';
+import {groupPlanningItems} from '../../lib/monthly-plan-order.mjs';
 import NotificationBell from './NotificationBell';
 
 function todayKey(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
@@ -82,7 +83,7 @@ function MonthlyPlans({plans,initialPlanId,clientName,notes,setNotes,working,res
    <article className="portalPlanCard" key={selectedPlan.id}>
     <header className="portalPlanHeader"><div><small>PROPOSTA DE PLANEJAMENTO</small><h2>{monthTitle(selectedPlan.planMonth)}</h2>{selectedPlan.periodStart&&selectedPlan.periodEnd&&<p>Período: {selectedPlan.periodStart.split('-').reverse().join('/')} a {selectedPlan.periodEnd.split('-').reverse().join('/')}</p>}<p>{selectedPlan.items.length} {selectedPlan.items.length===1?'ideia proposta':'ideias propostas'}</p></div><button type="button" className="portalDownloadButton" onClick={()=>downloadMonthlyPlanPdf({clientName,month:selectedPlan.planMonth.slice(0,7),periodStart:selectedPlan.periodStart,periodEnd:selectedPlan.periodEnd,items:selectedPlan.items})}>Baixar planejamento em PDF</button></header>
     <aside className="portalApprovalDeadline" aria-label="Prazo para aprovação"><strong>Data prevista para aprovação: {dateLabel(selectedPlan.approvalDeadline)}</strong><p>Após a data prevista, a equipe da Avesso entende que não há necessidade de alterar o planejamento.</p></aside>
-    <div className="portalPlanItems">{selectedPlan.items.map((item,index)=>(
+    <div className="portalPlanItems">{groupPlanningItems(selectedPlan.items).map(group=><section className="portalPlanningGroup" key={group.key}><div className="portalPlanningGroupHeading"><h3>{group.label}</h3><span>{group.items.length} {group.items.length===1?'conteúdo':'conteúdos'}</span></div>{group.items.map((item,index)=>(
      <article className={'portalPlanItem '+(formatTone[item.format]||'')} key={item.id}>
       <div className="portalPlanItemHeading"><div><small>IDEIA {String(index+1).padStart(2,'0')}</small><h3>{item.title}</h3></div><span className={'portalPlanStatus status-'+item.status}>{itemStatus(item.status)}</span></div>
       {item.format&&<p className="portalPlanFormat">{item.format}</p>}
@@ -92,7 +93,7 @@ function MonthlyPlans({plans,initialPlanId,clientName,notes,setNotes,working,res
       {item.review_note&&<div className="portalReviewNote"><strong>Sua sugestão</strong><p>{item.review_note}</p></div>}
       {['pending','changes_requested'].includes(item.status)&&<div className="portalPlanResponse"><label>O que você acha desta proposta? Deixe sua opinião ou sugestão. Se aprovar, seu comentário também será enviado à equipe. Se aprovar, seu comentário também será enviado à equipe.<textarea rows="3" value={notes[item.id]||''} onChange={event=>setNotes(old=>({...old,[item.id]:event.target.value}))} placeholder="Compartilhe sua opinião ou sugestão para este conteúdo."/></label><div className="portalPlanActions"><button type="button" className="portalAdjustButton" disabled={working===item.id} onClick={()=>respond(item,'changes')}>{working===item.id?'Enviando...':'Enviar sugestão'}</button><button type="button" className="portalApproveButton" disabled={working===item.id} onClick={()=>respond(item,'approve')}>{working===item.id?'Enviando...':'Aprovar proposta'}</button></div></div>}
      </article>
-    ))}</div>
+    ))}</section>)}</div>
     {selectedPlan.evaluationAvailable?<EvaluationForm plan={selectedPlan} onSubmit={onEvaluate} busy={evaluationWorking===selectedPlan.id} error={error}/>:<section className="portalMonthlyEvaluation portalEvaluationPending"><div className="portalEvaluationHeader"><div><small>AVALIAÇÃO DO MÊS</small><h3>Sua avaliação será liberada após a última postagem.</h3><p>{selectedPlan.lastPublishDate?'Última postagem prevista: '+formatDate(selectedPlan.lastPublishDate):'Assim que as artes do mês tiverem datas de postagem, você verá por aqui quando a avaliação estiver disponível.'}</p></div></div></section>}
    </article>
   </>}
