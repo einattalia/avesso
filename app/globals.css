@@ -409,3 +409,37 @@
 .monthlyOrderButton:disabled{opacity:.3;cursor:default}
 .monthlyOrderButton:focus-visible{outline:2px solid #d0a800;outline-offset:2px}
 .monthlyDropTarget{outline:2px dashed #d0a800;outline-offset:2px}
+
+/* Production cards: consistent action rows, flexible height and visible reordering. */
+.productionArtCard.agencyProduction.collapsed,
+.productionArtCard.agencyProduction.isCarousel.collapsed{height:auto;min-height:340px;max-width:none;padding:12px;gap:10px}
+.productionArtCard.agencyProduction.collapsed .uxContentCard{flex:1 0 auto;min-height:0;overflow:visible}
+.productionArtCard.agencyProduction.collapsed .uxContentCard>.uxPreview.compact{width:min(100%,104px);height:104px;min-height:104px;margin-inline:auto;flex:none}
+.productionArtCard.agencyProduction.collapsed .uxContentCard>.uxPreview.compact img,
+.productionArtCard.agencyProduction.collapsed .uxContentCard>.uxPreview.compact video{width:100%;height:100%;max-height:100%;object-fit:contain}
+.productionArtCard.agencyProduction.collapsed .uxCardBody{flex:0 0 auto;min-height:initial;width:100%;padding:8px 2px 2px}
+.productionArtCard.agencyProduction.collapsed .uxCardBody h3{min-height:0;max-height:none;display:block;overflow:visible;overflow-wrap:anywhere;line-height:1.35}
+.productionArtCard.agencyProduction.collapsed .uxCardBody small.artResponsible{margin-top:3px;overflow-wrap:anywhere}
+.productionArtCard.agencyProduction .artCardToolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;width:100%;margin-top:auto}
+.productionArtCard.agencyProduction .artQuickActions{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;width:100%}
+.productionArtCard.agencyProduction .artCardToolbar button,
+.productionArtCard.agencyProduction .artCardToolbar .artApprovalSentNotice{display:flex;align-items:center;justify-content:center;width:100%;min-width:0;min-height:38px!important;box-sizing:border-box;padding:7px 8px!important;border-radius:8px;font-size:12px;font-weight:700;text-align:center;line-height:1.3;white-space:normal;overflow-wrap:anywhere}
+.productionArtCard.agencyProduction .artCardToolbar .artSendApproval{border:0;background:#ffea00;color:#111;cursor:pointer}
+.productionArtCard.agencyProduction .artCardToolbar .artApprovalSentNotice{background:#c8edcf;color:#111}
+.productionArtCard.agencyProduction .artCardToolbar .artShowMore{margin:0;border:1px solid #dedbd3;background:#fff;color:#34332f;text-decoration:none}
+.productionArtCard.agencyProduction .artCardToolbar .artShowMore:hover{background:#f5f3ef;color:#111}
+.productionArtCard.agencyProduction .artCardActions{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.productionArtCard.agencyProduction.collapsed .artCardActions{display:none}
+.productionArtCard.agencyProduction .artCardActions button{justify-content:center;width:100%;min-height:38px;font-size:12px;text-align:center;line-height:1.3;white-space:normal}
+.artOrderRow{display:flex;align-items:center;justify-content:space-between;min-height:30px;gap:6px}
+.artDragHandle{display:grid;place-items:center;font-size:22px;line-height:1;width:34px;height:32px;border-radius:7px;color:#77736a;cursor:grab;user-select:none}
+.artDragHandle:hover{background:#f4f2ec;color:#111}
+.artDragHandle:active{cursor:grabbing}
+.artDragHandle[draggable="false"]{opacity:.4;cursor:default}
+.artOrderButtons{display:flex;gap:4px}
+.artOrderButton{width:32px;height:32px;display:grid;place-items:center;background:white;border:1px solid #e3e0d9;border-radius:7px;color:#34332f;font-size:16px;cursor:pointer}
+.artOrderButton:hover:not(:disabled){background:#f5f3ef;border-color:#afa995}
+.artOrderButton:disabled{opacity:.3;cursor:default}
+.productionArtCard.artDragging{opacity:.5}
+.productionArtCard.artDropTarget{outline:2px dashed #a69238;outline-offset:2px;background:#fffdf2}
+@media(max-width:700px){.artOrderButton,.artDragHandle{width:40px;height:40px}.productionArtCard.agencyProduction .artCardToolbar button{min-height:44px!important}}
