@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {Clapperboard,Plus,ChevronLeft,CalendarDays,Check,RefreshCw,ArrowUp,ArrowDown,Trash2,Save,MapPin,Search,GripVertical,FileText,Copy,Video} from 'lucide-react';
 import {blankScript,newScene,newCheck,copyTemplate,captureFormats,shotGroups,progress,captureStatus,scriptStatuses,canFinish,reorder} from '../../lib/capture-scripts.mjs';
+import {downloadCapturePdf} from '../../lib/capture-pdf.mjs';
 import './capture-scripts.css';
 
 const makeId=()=>crypto.randomUUID();
@@ -138,7 +139,7 @@ export default function CaptureScripts({supabase,ctx,client,demand,onBack}){
     });
     return <section className="captureModule">
       <button className="back" onClick={closeDetail}><ChevronLeft size={16}/> {demand?'Voltar à produção':'Todos os roteiros'}</button>
-      <div className="captureHeading"><div><small>{customerName(selected.client_id)} · {selected.format}</small><h2>{selected.title}</h2><p>{dateLabel(selected.shoot_date)} {selected.shoot_time?.slice(0,5)} {selected.location?'· '+selected.location:''}</p></div><div className="captureActions"><button className="secondary" disabled={busy} onClick={edit}>Editar roteiro</button><button className="secondary" disabled={busy} onClick={saveAsTemplate}><Copy size={16}/> Salvar modelo</button></div></div>
+      <div className="captureHeading"><div><small>{customerName(selected.client_id)} · {selected.format}</small><h2>{selected.title}</h2><p>{dateLabel(selected.shoot_date)} {selected.shoot_time?.slice(0,5)} {selected.location?'· '+selected.location:''}</p></div><div className="captureActions"><button type="button" className="primary" disabled={busy} title="Exportar para o cliente sem as observações internas" onClick={()=>{setError('');setNotice('');try{downloadCapturePdf({script:selected,clientName:customerName(selected.client_id)});setNotice('PDF preparado para download.')}catch(e){setError(msgFor(e))}}}><FileText size={16}/> Salvar em PDF</button><button className="secondary" disabled={busy} onClick={edit}>Editar roteiro</button><button className="secondary" disabled={busy} onClick={saveAsTemplate}><Copy size={16}/> Salvar modelo</button></div></div>
       {notices}
       <div className="capturePanel captureSticky"><Progress script={selected}/><div className="captureSectionTop"><label className="capturePending"><input type="checkbox" checked={onlyPending} onChange={e=>setOnlyPending(e.target.checked)}/> Mostrar só pendentes</label><span>{busy?'Salvando…':'Modo gravação'}</span></div></div>
       {(selected.objective||selected.creative_direction||selected.notes||selected.references_text||selected.responsible)&&<details className="capturePanel"><summary>Direção e informações da gravação</summary>{[['Responsáveis',selected.responsible],['Objetivo',selected.objective],['Direção criativa',selected.creative_direction],['Referências',selected.references_text],['Observações',selected.notes]].filter(([,v])=>v).map(([label,value])=><div className="captureInfo" key={label}><b>{label}</b><p>{value}</p></div>)}</details>}
