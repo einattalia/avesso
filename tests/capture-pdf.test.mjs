@@ -24,3 +24,12 @@ test('roteiro extenso é paginado sem perder texto ou ordem',()=>{
  assert.ok(flat.indexOf('FINAL DA NARRAÇÃO')<flat.lastIndexOf('Entrevista'));
 });
 test('modelos não podem ser exportados como roteiro do cliente',()=>assert.throws(()=>buildCapturePdf({...opts,script:{is_template:true}})));
+
+test('exportação inclui A-roll antes de B-roll com seu próprio estado',()=>{
+ const row=script();
+ row.checklist.push({group:'A-roll',title:'Depoimento principal',status:'done'});
+ const t=decode(buildCapturePdf({...opts,script:row}));
+ assert.ok(t.includes('A-roll'));
+ assert.ok(t.indexOf('A-roll')<t.indexOf('B-roll'));
+ assert.ok(t.includes('Depoimento principal\nGRAVADO / CONCLUÍDO'));
+});
